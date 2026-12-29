@@ -1,0 +1,68 @@
+name: ControlLab
+options:
+  developmentLanguage: en
+  deploymentTarget:
+    iOS: "26.5"
+packages:
+  MetaWearables:
+    url: https://github.com/meta/meta-wearables-dat-ios.git
+    revision: e632f79513909cfd4e250f050fbccf0bf6392ea1
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    TARGETED_DEVICE_FAMILY: 1
+    CODE_SIGN_STYLE: Automatic
+    LAB_BUNDLE_ID: org.example.DotchaLab
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  ControlLab:
+    type: application
+    platform: iOS
+    sources:
+      - Sources
+      - ../Dotcha/Voice/RemoteReady.wav
+      - path: ../Dotcha/Assets.xcassets
+    settings:
+      base:
+        TARGETED_DEVICE_FAMILY: "1"
+        INFOPLIST_FILE: Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        PRODUCT_BUNDLE_IDENTIFIER: $(LAB_BUNDLE_ID)
+        CURRENT_PROJECT_VERSION: 1
+        MARKETING_VERSION: 0.1.0
+    dependencies:
+      - package: MetaWearables
+        product: MWDATCore
+      - package: MetaWearables
+        product: MWDATInputs
+  ControlLabTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: $(LAB_BUNDLE_ID).tests
+    dependencies:
+      - target: ControlLab
+      - package: MetaWearables
+        product: MWDATInputs
+  ControlLabUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: $(LAB_BUNDLE_ID).uitests
+    dependencies:
+      - target: ControlLab
+schemes:
+  ControlLab:
+    build:
+      targets:
+        ControlLab: all
+    test:
+      language: en
+      region: US
+      targets: [ControlLabTests, ControlLabUITests]
+    run:
+      language: en
+      region: US
