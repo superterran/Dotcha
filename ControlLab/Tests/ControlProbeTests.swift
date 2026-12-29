@@ -128,4 +128,57 @@ import MWDATInputs
             taps.enabled = true
         }
     }
+
+    func testTapCheckSeparatesNoSignalFromUnmappedCommandsAndConfirmation() {
+        var check = TapCheck()
+        check.begin()
+        check.ready()
+        check.finish()
+        XCTAssertTrue(check.message.contains("No command"))
+        check.begin()
+        check.observed("Previous · no mute mapping")
+        check.finish()
+        XCTAssertTrue(check.message.contains("no mute mapping"))
+        check.begin()
+        check.requested("Media · Pause", muted: true)
+        XCTAssertFalse(check.running)
+        XCTAssertTrue(check.message.contains("requested"))
+        check.finish()
+        check.confirmed(true)
+        XCTAssertEqual(check.message, "Media · Pause → CallKit · Mute")
+        check.confirmed(false)
+        XCTAssertEqual(check.message, "CallKit · Unmute")
+    }
+
+    func testPairedLogIsOptInBoundedAndErasable() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = PairedLog(directory: directory)
+        let path = directory.appendingPathComponent("ControlLab-events.log")
+        var log = ProbeLog()
+        log.append("first event", pair: .audio, mode: "Idle")
+        cache.write(log)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path.path))
+        cache.setEnabled(true, log: log)
+        XCTAssertEqual(try String(contentsOf: path, encoding: .utf8), log.report)
+        for i in 1...400 { log.append("event \(i)", pair: .audio, mode: "Media") }
+        let updated = log
+        cache.schedule { updated }
+        try await Task.sleep(for: .milliseconds(350))
+        XCTAssertEqual(try String(contentsOf: path, encoding: .utf8), updated.report)
+        XCTAssertFalse(updated.report.contains("first event"))
+        cache.schedule { updated }
+        cache.setEnabled(false, log: updated)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path.path))
+    }
+
+    func testTapCheckCannotArmWithoutLocalCall() {
+        let probe = ControlProbe()
+        probe.smart.enabled = true
+        probe.checkTap()
+        XCTAssertFalse(probe.tapCheck.running)
+        XCTAssertEqual(probe.results.total, 0)
+    }
 }

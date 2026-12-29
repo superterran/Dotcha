@@ -22,6 +22,22 @@ Open **Guide** for Call, Media, Buttons and Switch instructions. The guide updat
 3. Once **Local call** appears, try a single tap. If iOS delivers Play, Pause or Play/pause, or an active Adventurer touchpad test delivers Select, the lab requests a mute change. Wait for **Muted** and **CallKit · Mute**. Wait two seconds and repeat for **Unmuted**. Compare with **Mute in CallKit** on screen. If the system never confirms the request, the test stops. Double-tapping during a call can hang up.
 4. A test can receive playback commands from the phone as well as from glasses. [Apple routes these commands to the Now Playing app](https://developer.apple.com/documentation/mediaplayer/handling-external-player-events-notifications). CallKit does not guarantee delivery of media commands during calls. Check the event history to distinguish a missing command from an unconfirmed mute request. No test mode listens for these actions when idle.
 
+## Diagnosing a missed tap
+
+During a local call with Smart taps enabled, select **Test tap with melody · 8s**. Tap the right temple once while the lab is visible. The player publishes Now Playing information during audible playback. iOS may still reserve the headset controls. The app displays the outcome even when no command arrives. Use **Mute in CallKit** separately to check whether a phone request works. The report identifies a screen request, a media command, a touchpad Select, a CallKit confirmation and an iOS app input mute notification separately.
+
+## Reading Events on a paired development Mac
+
+Enable **Events → Paired Mac log**. Alternatively, for a fresh launch from the mini, pass the flags below. They enable logging and Smart taps for this run. Neither starts a test. Use the lab bundle identifier and paired iPhone UDID from the build steps.
+
+```sh
+export LAB_BUNDLE_ID="com.example.yourname.control-lab"
+xcrun devicectl device process launch --device "$DEVICE_ID" "$LAB_BUNDLE_ID" -- --paired-log --smart-taps
+ControlLab/read-events.sh
+```
+
+Run the reader again to get the latest snapshot while the phone is unlocked. No report needs to be shared manually. The phone caches the last 400 events under file protection. The file can remain after termination until the next launch, cache eviction, or removal. Turning the switch off or clearing Events deletes the snapshot. A normal launch starts with logging off. The reader removes its temporary copy after printing. Treat terminal output as private and keep it out of commits.
+
 ## Interpreting a zero count
 
 The counters reset on a new trial, pair change or manual reset. Only callbacks count. Notes, volume changes, route changes and the app’s playback buttons do not count. CallKit may acknowledge the on-screen mute button. These are system events, not proof of which device sent them.

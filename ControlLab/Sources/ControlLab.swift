@@ -15,6 +15,10 @@ struct ControlLabApp: App {
                 .onChange(of: phase) { _, new in
                     probe.note("App · \(new)")
                     if new == .active { probe.refresh() }
+                    else {
+                        probe.cancelTapCheck("Tap test interrupted · keep the lab visible")
+                        probe.pairedLog.write(probe.log)
+                    }
                 }
                 .onChange(of: probe.hardware) { _, state in probe.note("Meta · \(state)") }
                 .onChange(of: probe.glasses.glassesID) { _, _ in
@@ -69,7 +73,13 @@ struct ControlLab: View {
                             .accessibilityIdentifier("counts")
                     }
                 } footer: {
-                    Text("The label is for notes. Commands can come from the phone too. Volume changes appear in Events.")
+                    if probe.pairedLog.error {
+                        Text("Paired log unavailable. Check Events.").foregroundStyle(.orange)
+                    } else if probe.pairedLog.enabled {
+                        Label("Paired Mac log on · Manage in Events", systemImage: "desktopcomputer")
+                    } else {
+                        Text("Labels are for notes. Phone controls also send commands.")
+                    }
                 }
 
                 Section {
@@ -194,8 +204,13 @@ struct ControlLab: View {
                 Button("Refresh routes") { probe.refresh(force: true) }
                 Button("Stop all tests", role: .destructive) { probe.stopInputs(); probe.stopAudio() }
             }
-            .navigationTitle("Control lab · 3")
+            .navigationTitle("Control lab · 4")
             .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: probe.smart.enabled) { _, enabled in
+                probe.logSettings()
+                if !enabled { probe.cancelTapCheck("Smart taps turned off") }
+            }
+            .onChange(of: probe.smart.trigger) { _, _ in probe.logSettings() }
             .onChange(of: probe.pair) { _, pair in
                 marker = "Single tap"
                 if pair == .audio && probe.listening { probe.stopInputs("Switched to Bluetooth only") }
@@ -213,13 +228,18 @@ struct ControlLab: View {
                 NavigationStack {
                     List {
                         Section {
+                            Toggle("Paired Mac log", isOn: Binding(
+                                get: { probe.pairedLog.enabled },
+                                set: { probe.pairedLog.setEnabled($0, log: probe.log) }
+                            )).accessibilityIdentifier("pairedLog")
+                            if probe.pairedLog.error { Text("Could not update the log cache. Unlock and try again.") }
                             ShareLink(item: probe.log.report) {
                                 Label("Share report", systemImage: "square.and.arrow.up")
                             }
                             Button("Clear events", role: .destructive) { clear = true }
                                 .accessibilityIdentifier("clear")
                         } footer: {
-                            Text("Newest first. The last 400 events stay in memory until you quit. Shared reports use port numbers instead of device names.")
+                            Text("Newest first. Paired Mac log saves up to 400 events in this app’s protected cache for a paired development Mac. No audio or device names. Turn off or clear to erase the snapshot.")
                         }
                         ForEach(probe.log.entries.reversed()) { entry in
                             Text(entry.text).font(.footnote.monospacedDigit()).textSelection(.enabled)
@@ -228,7 +248,7 @@ struct ControlLab: View {
                     .navigationTitle("Events")
                     .toolbar { Button("Done") { showLog = false }.accessibilityIdentifier("done") }
                     .confirmationDialog("Clear the event log?", isPresented: $clear) {
-                        Button("Clear log", role: .destructive) { probe.log = ProbeLog() }
+                        Button("Clear log", role: .destructive) { probe.clearLog() }
                     }
                 }
             }

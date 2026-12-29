@@ -22,7 +22,7 @@ enum GuidePage: String, CaseIterable, Identifiable {
 
     func instructions(_ step: GuideStep, _ smart: SmartTaps) -> String {
         if self == .call && smart.enabled && step.title == "Single tap" {
-            return "Tap once. Play, Pause or Play/pause requests a mute change. On Adventurer, Test touchpad can also deliver Select. Wait for CallKit · Mute before tapping again to unmute. If nothing arrives, use the phone."
+            return "Tap once. Play, Pause or Play/pause requests a mute change. On Adventurer, Test touchpad can also deliver Select. Wait for CallKit · Mute before tapping again to unmute. If nothing arrives, try Test tap with melody. Tap once during the eight seconds of playback and check the result."
         }
         if self == .media && step.title == "Triple tap" && smart.callCommand == .next {
             return "Tap three times quickly. Expect Media · Previous and a change in pitch."
@@ -102,8 +102,20 @@ struct MuteControls: View {
         Button(probe.muted ? "Unmute in CallKit" : "Mute in CallKit") { probe.requestMute() }
             .disabled(probe.mutePending)
             .accessibilityIdentifier("mute")
-        if probe.mutePending {
-            Text("Waiting for CallKit confirmation…").font(.footnote)
+        if !probe.tapCheck.message.isEmpty {
+            Text(probe.tapCheck.message).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                .accessibilityIdentifier("tapResult")
+        }
+        if probe.smart.enabled {
+            if probe.tapCheck.running {
+                Button("Stop melody") { probe.cancelTapCheck("Tap test canceled") }
+            } else {
+                Button("Test tap with melody · 8s") { probe.checkTap() }
+                    .disabled(probe.mutePending)
+                    .accessibilityIdentifier("tapCheck")
+            }
+        } else {
+            Button("Enable Smart taps for mute") { probe.smart.enabled = true }
         }
     }
 }

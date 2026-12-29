@@ -44,4 +44,17 @@ import XCTest
         XCTAssertTrue(app.staticTexts["guideIntro"].waitForExistence(timeout: 4))
         XCTAssertTrue(app.staticTexts["guideIntro"].label.contains("Smart taps is on"))
     }
+
+    func testPairedLaunch() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--paired-log", "--smart-taps"]
+        app.launch()
+        XCTAssertTrue(app.buttons["events"].waitForExistence(timeout: 10))
+        app.buttons["events"].tap()
+        let logging = app.switches["pairedLog"].firstMatch
+        XCTAssertTrue(logging.waitForExistence(timeout: 5))
+        XCTAssertEqual(logging.value as? String, "1")
+        logging.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        XCTAssertEqual(logging.value as? String, "0")
+    }
 }
