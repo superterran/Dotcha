@@ -4,7 +4,7 @@ A standalone English-language iPhone diagnostic for comparing glasses controls d
 
 ## First run
 
-1. Keep the glasses paired with Meta AI and choose them as the iPhone audio output. Pause music. Open **Dotcha Lab** and pick the trial label. A label annotates the report and never changes a connection.
+1. Keep the glasses paired with Meta AI and choose them as the iPhone audio output. Pause music. Open **Dotcha Lab** and pick the glasses profile. This changes the instructions and gesture labels without switching the actual connection. For Dash, follow its controls below.
 2. End other calls, start **Test media controls** and confirm you hear the melody through the glasses. Double-tap the right temple while it plays. Look for **Media · Next** and a change in pitch. Try a single tap to pause and again to resume. Avoid a long hold, which can invoke Meta AI. The test ends after 30 seconds. Use **Mark attempt** only for annotations.
 3. Tap **Start local call** and allow call audio if prompted. No one is dialed and no microphone samples are recorded or transmitted. Try **Play output cue** and the on-screen mute button as controls. Repeat the gestures, saving double tap for last in case it ends the call. CallKit mute indicates a system action. This does not measure a remote listener's audio.
 4. Repeat for the other pair. For a handoff, select **Switch pairs**, start a local call and mark the change before folding one pair and putting on the other. Wait a few seconds, then tap **Refresh routes**. If both appear as call inputs, try each, check the result, then play the cue. Return to **Use system routing**. iOS controls which paired devices are available.
@@ -12,6 +12,28 @@ A standalone English-language iPhone diagnostic for comparing glasses controls d
 6. Tap **Stop all tests**. Use **Events → Share report** to save an English text report before quitting. Share only with people you choose. Device names appear on screen, so review screenshots separately.
 
 Ray-Ban Meta Audio uses ordinary Bluetooth tests. Skip developer registration for that pair. Meta device status describes the device chosen by the SDK, which can differ from the audio output. A missing event can mean the OS, another app, firmware, a suspended app or an unsupported source consumed the gesture. A volume change or media command can also originate on the phone. The timers can finish late if iOS suspends the app.
+
+## Phone, Watch and Action button
+
+**Check current session** reads whether iOS reports a connected CallKit call or other audio. It cannot identify the app, inspect another app’s mute state or control another app’s microphone. Use ChatGPT’s own microphone control in a live Dot conversation. The optional launch argument `--check-session` takes the same one-time snapshot without requesting audio. A paired development Mac can request a background launch with `devicectl device process launch --no-activate`. File protection still applies.
+
+- **iPhone** — During a local call, use the large **Mute** or **Unmute** button. Wait for confirmation from CallKit.
+- **Action button** — In Settings → Action Button → Shortcut, select **Toggle Lab Mute**. The shortcut requires authentication. It controls only an existing lab call. To launch an actual Dot conversation instead, choose ChatGPT’s own Dot call action if available.
+- **Apple Watch** — Install the bundled Dotcha Lab companion on a paired Watch running watchOS 11 or later. Open it during a local call. The large button sends a request for the displayed call state. Success feedback requires confirmation from the phone. An unreachable phone or a stale request cannot queue a change for another call.
+- **Meta action button** — With the Adventurer profile and Smart taps enabled, start **Test action button** on supported frames. If an Action event reaches the visible lab during a local call, it requests a mute change. Firmware may handle the button itself.
+
+## Reebok Dash
+
+Select **Reebok Dash** and choose **Reebok Eyewear** in Bluetooth. The [manufacturer’s reference](https://resources.lucyd.co/training/quick-reference/) lists different controls on each side.
+
+| Gesture | Left | Right |
+| --- | --- | --- |
+| Single | Volume down | Volume up |
+| Double during playback | Play or pause | Phone assistant |
+| Triple during playback | Previous | Next |
+| Double during calls | Answer or hang up | Answer or hang up |
+
+With Smart taps on, **Triple left** maps Previous to a local test call by default. **Triple right** maps Next instead. A phone command can also trigger the selected action. Dash needs no Meta account. In-call mute from its touchpads has not been established.
 
 ## Gesture guide and Smart taps
 
@@ -49,6 +71,12 @@ The counters reset on a new trial, pair change or manual reset. Only callbacks c
 | Control Center works but the same gesture does not | iOS is sending commands to the lab. Compare the gesture with ordinary music and check the glasses' configuration in Meta AI. |
 | Neither control works | Check the player title, output and interruption events before drawing conclusions about the glasses. |
 | Meta requests setup | The gesture may invoke the built-in assistant. Check normal pairing in Meta AI. Bluetooth testing does not replace the assistant. |
+
+## Delivery outside the local network
+
+For personal beta use, archive the iOS app with the Watch companion on the mini using the distribution team. Create the matching app record in App Store Connect, upload a reviewed build through Xcode Organizer and assign it to an [internal TestFlight group](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/). Accept the invitation once on the phone and enable automatic updates in [TestFlight](https://developer.apple.com/testflight/). Use increasing build numbers. This is asynchronous delivery. It does not guarantee installation at a particular moment, foreground launch or remote access to diagnostics.
+
+For already managed devices, [Apple’s managed app distribution](https://support.apple.com/guide/deployment/distribute-managed-apps-dep575bfed86/web) supports silent installation on supervised hardware. Keep developer pairing services off the public internet. The local script only signs and checks development builds. No upload, remote enrollment or public service is configured.
 
 ## Build on macOS
 

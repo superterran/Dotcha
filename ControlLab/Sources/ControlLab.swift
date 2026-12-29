@@ -4,7 +4,8 @@ import MWDATInputs
 
 @main
 struct ControlLabApp: App {
-    @State private var probe = ControlProbe()
+    @State private var probe = ControlProbe.shared
+    init() { ControlProbe.shared.start() }
     @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
@@ -47,7 +48,7 @@ struct ControlLab: View {
         var seen = Set<String>()
         return ([suggestedPage] + GuidePage.allCases)
             .filter { $0 != .buttons || probe.pair != .audio }
-            .flatMap(\.steps)
+            .flatMap { $0.steps(for: probe.pair, smart: probe.smart) }
             .filter { $0.title != "Mute on the phone" && seen.insert($0.id).inserted }
     }
 
@@ -55,7 +56,7 @@ struct ControlLab: View {
         NavigationStack {
             List {
                 Section {
-                    Picker("Trial label", selection: $probe.pair) {
+                    Picker("Glasses", selection: $probe.pair) {
                         ForEach(TrialPair.allCases, id: \.self) { pair in Text(pair.rawValue).tag(pair) }
                     }
                     Label(probe.route, systemImage: "headphones")
@@ -78,7 +79,7 @@ struct ControlLab: View {
                     } else if probe.pairedLog.enabled {
                         Label("Paired Mac log on · Manage in Events", systemImage: "desktopcomputer")
                     } else {
-                        Text("Labels are for notes. Phone controls also send commands.")
+                        Text("Profiles change the guide. Choose the actual output in Control Center.")
                     }
                 }
 
@@ -115,9 +116,11 @@ struct ControlLab: View {
                 } header: {
                     Text("Audio · \(probe.mode.rawValue)")
                 } footer: {
-                    if probe.mode == .media {
+                    if probe.pair == .dash {
+                        Text(probe.mode == .call ? "Double taps can end the call. Use Mute below the call status." : "Double left plays or pauses. Double right opens the assistant. Triple left sends Previous and triple right sends Next.")
+                    } else if probe.mode == .media {
                         if let command = probe.smart.callCommand {
-                            Text("\(probe.smart.trigger.rawValue) during playback to test a local call via \(command.rawValue). Keep the lab visible. Single tap plays or pauses.")
+                            Text("\(probe.smart.trigger.label(for: probe.pair)) during playback to test a local call via \(command.rawValue). Keep the lab visible. Single tap plays or pauses.")
                         } else {
                             Text("Double-tap the right temple. Next changes the pitch. If nothing arrives, try Next in Control Center on Dotcha’s player.")
                         }
@@ -132,22 +135,34 @@ struct ControlLab: View {
                     }
                 }
 
+                if probe.mode == .idle {
+                    Section {
+                        Button { probe.checkSession() } label: {
+                            Label("Check current session", systemImage: "waveform")
+                        }.accessibilityIdentifier("sessionCheck")
+                        if !probe.sessionSummary.isEmpty {
+                            Text(probe.sessionSummary).font(.subheadline).accessibilityIdentifier("sessionSummary")
+                        }
+                    } footer: {
+                        Text("Read-only. Lab mute controls only the local call. Use ChatGPT’s microphone for a Dot session.")
+                    }
+                }
                 Section {
                     Toggle("Smart taps", isOn: $probe.smart.enabled)
                         .accessibilityIdentifier("smartTaps")
                     if probe.smart.enabled {
                         Picker("Start local call", selection: $probe.smart.trigger) {
-                            ForEach(SmartTaps.Trigger.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                            ForEach(SmartTaps.Trigger.allCases, id: \.self) { Text($0.label(for: probe.pair)).tag($0) }
                         }.accessibilityIdentifier("callTrigger")
                     }
                 } footer: {
                     if probe.smart.enabled {
-                        Text("Keep the lab visible. One tap plays or pauses the melody, or requests mute during a local call. Phone controls can trigger the same actions. No Siri or live Dot call.")
+                        Text(probe.pair == .dash ? "Keep the lab visible. Choose which track command starts a local test. In-call gestures may differ." : "Play or Pause can request lab mute. An active Meta action button test can too. Keep the lab visible. Phone controls can trigger the same actions.")
                         if let command = probe.smart.callCommand {
-                            Text("During the melody, \(probe.smart.trigger.rawValue.lowercased()) sends \(command.rawValue) if supported. This starts a local call.")
+                            Text("During the melody, \(probe.smart.trigger.label(for: probe.pair).lowercased()) sends \(command.rawValue) if supported. This starts a local call.")
                         }
                     } else {
-                        Text("Turn on to test single-tap mute and a local call shortcut. Leave single tap enabled in Meta AI.")
+                        Text("Enable to test local mute and a call shortcut during playback.")
                     }
                 }
 
@@ -167,8 +182,12 @@ struct ControlLab: View {
                 }
 
                 Section {
-                    if probe.pair == .audio {
+                    if probe.pair == .dash {
+                        Text("Dash uses Bluetooth. Choose Reebok Eyewear in Settings. No Meta registration needed.")
+                    } else if probe.pair == .audio {
                         Text("Ray-Ban Meta Audio uses Bluetooth only. Skip Meta registration. Assistant controls may still open Meta AI.")
+                    } else if probe.pair == .switching {
+                        Text("Use the route controls in a local call. Select Adventurer for direct Meta inputs.")
                     } else {
                         #if targetEnvironment(simulator)
                         Text("Meta inputs require a physical iPhone.")
@@ -194,9 +213,9 @@ struct ControlLab: View {
                         #endif
                     }
                 } header: {
-                    Text(probe.pair == .audio ? "Ray-Ban Meta Audio" : "Meta inputs · Adventurer")
+                    Text(probe.pair == .dash ? "Reebok Dash" : (probe.pair == .audio ? "Ray-Ban Meta Audio" : "Meta inputs · Adventurer"))
                 } footer: {
-                    if probe.pair != .audio {
+                    if probe.pair == .adventurer {
                         Text("Optional. One input at a time for two minutes. The frames can still take photos or video if a press isn’t intercepted.")
                     }
                 }
@@ -204,7 +223,7 @@ struct ControlLab: View {
                 Button("Refresh routes") { probe.refresh(force: true) }
                 Button("Stop all tests", role: .destructive) { probe.stopInputs(); probe.stopAudio() }
             }
-            .navigationTitle("Control lab · 4")
+            .navigationTitle("Control lab · 5")
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: probe.smart.enabled) { _, enabled in
                 probe.logSettings()
@@ -212,8 +231,8 @@ struct ControlLab: View {
             }
             .onChange(of: probe.smart.trigger) { _, _ in probe.logSettings() }
             .onChange(of: probe.pair) { _, pair in
-                marker = "Single tap"
-                if pair == .audio && probe.listening { probe.stopInputs("Switched to Bluetooth only") }
+                marker = pair == .dash ? "Single left" : "Single tap"
+                if pair != .adventurer && probe.listening { probe.stopInputs("Switched to Bluetooth only") }
             }
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {

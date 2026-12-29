@@ -40,7 +40,7 @@ enum GuidePage: String, CaseIterable, Identifiable {
         switch self {
         case .call:
             [
-                .init("Mute on the phone", "mic.slash", "Tap Mute in CallKit. Wait for Muted and CallKit · Mute. Tap Unmute in CallKit and wait for Unmuted. The output cue can still play. This tests the local call state only."),
+                .init("Mute on the phone", "mic.slash", "Tap Mute. Wait for Muted and CallKit · Mute. Tap Unmute and wait for Unmuted. Or use the Dotcha Lab Watch button or Toggle Lab Mute in Shortcuts. These controls apply only to lab calls."),
                 .init("Single tap", "hand.tap", "Tap the right temple once. Watch for a new Media or CallKit event. Play/pause alone does not mute the call."),
                 .init("Triple tap", "3.circle", "Tap three times quickly. Look for Previous or a CallKit event. During calls, iOS may send nothing."),
                 .init("Swipe forward", "arrow.right", "Slide toward the lenses to raise listening volume. Check Events for System volume up. The mic state should stay the same."),
@@ -65,7 +65,7 @@ enum GuidePage: String, CaseIterable, Identifiable {
                 .init("Capture double press", "2.circle", "Press the shutter twice quickly. Look for doublePress, two short presses or no event. Firmware may handle it instead."),
                 .init("Capture hold", "video", "Optional. Hold the shutter, then release and look for hold. Native video may start. Press once to stop if recording."),
                 .init("Touchpad", "hand.tap", "Choose Release inputs, then Test touchpad. Try one tap and one swipe separately. Watch for Meta events such as Select or a direction. A media command can arrive instead."),
-                .init("Action button", "button.programmable", "Only if fitted. Release the previous input, select Test action button and press once. Look for a Meta action event. A built-in action or setup prompt may appear instead."),
+                .init("Action button", "button.programmable", "Only if fitted. Release the previous input, select Test action button and press once. With Smart taps on, an Action event requests mute in a local call. A built-in action or setup prompt may appear instead."),
             ]
         case .switchPair:
             [
@@ -99,9 +99,14 @@ struct MuteControls: View {
             .font(.headline)
             .foregroundStyle(probe.muted ? Color.orange : .primary)
             .accessibilityIdentifier("muteState")
-        Button(probe.muted ? "Unmute in CallKit" : "Mute in CallKit") { probe.requestMute() }
-            .disabled(probe.mutePending)
-            .accessibilityIdentifier("mute")
+        Button { probe.requestMute() } label: {
+            Label(probe.mutePending ? "Confirming…" : (probe.muted ? "Unmute" : "Mute"),
+                  systemImage: probe.muted ? "mic.fill" : "mic.slash.fill")
+                .font(.title.bold()).frame(maxWidth: .infinity, minHeight: 70)
+        }
+        .buttonStyle(.borderedProminent).tint(probe.muted ? .orange : .blue)
+        .disabled(probe.mutePending)
+        .accessibilityIdentifier("mute")
         if !probe.tapCheck.message.isEmpty {
             Text(probe.tapCheck.message).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("tapResult")
@@ -142,16 +147,16 @@ struct GestureGuide: View {
                 }
                 List {
                     Section {
-                        Text(page.intro(probe.smart)).accessibilityIdentifier("guideIntro")
+                        Text(page.intro(for: probe.pair, smart: probe.smart)).accessibilityIdentifier("guideIntro")
                         if page == .call && probe.mode == .call { MuteControls(probe: probe) }
                         if page == .call || page == .media {
                             Text(probe.smart.enabled
                                  ? "Smart taps is on. Keep the lab visible and wait two seconds between gestures. Phone controls can also trigger actions."
-                                 : "Smart taps is off. Enable it on the main screen to test single-tap mute and a local call shortcut.")
+                                 : "Smart taps is off. Enable it on the main screen to test lab mute and a local call shortcut.")
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                         if !probe.feedback.isEmpty { Text(probe.feedback).font(.subheadline) }
-                        if page == .buttons {
+                        if page == .buttons && probe.pair != .dash {
                             if probe.pair == .audio {
                                 Text("Ray-Ban Meta Audio uses Bluetooth in this lab. Press the action button once during playback and check Events. Meta AI may handle it. Check the button assignment in Meta AI.")
                             } else {
@@ -164,7 +169,7 @@ struct GestureGuide: View {
                     }
                     if page != .buttons || probe.pair != .audio {
                         Section {
-                            ForEach(page.steps) { step in
+                            ForEach(page.steps(for: probe.pair, smart: probe.smart)) { step in
                                 VStack(alignment: .leading, spacing: 6) {
                                     Label(step.title, systemImage: step.symbol).font(.headline)
                                         .accessibilityIdentifier("step-" + step.title)

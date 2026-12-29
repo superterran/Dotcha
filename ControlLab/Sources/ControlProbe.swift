@@ -6,7 +6,7 @@ import MWDATInputs
 import Observation
 
 enum TrialPair: String, CaseIterable {
-    case adventurer = "Adventurer", audio = "Ray-Ban Audio", switching = "Switch pairs"
+    case adventurer = "Adventurer", audio = "Ray-Ban Audio", dash = "Reebok Dash", switching = "Switch pairs"
 }
 
 // Only opaque, run-local indices leave the route layer. A2DP and HFP can have
@@ -103,6 +103,9 @@ final class ControlProbe {
     }
     private var phone: ProbeCall?
     private var generation = UUID()
+    var callToken: UUID { generation }
+    private(set) var muteRevision = UUID()
+    var sessionSummary = ""
     private var timeout: Task<Void, Never>?
     private var volumeObserver: NSKeyValueObservation?
     private var routeObserver: NSObjectProtocol?
@@ -125,7 +128,7 @@ final class ControlProbe {
     }
 
     func logSettings() {
-        note("Smart taps · \(smart.enabled ? "on" : "off") · call trigger \(smart.trigger.rawValue)")
+        note("Smart taps · \(smart.enabled ? "on" : "off") · call trigger \(smart.trigger.label(for: pair))")
     }
 
     private func tapObservation(_ detail: String) {
@@ -163,6 +166,7 @@ final class ControlProbe {
             guard checkPlayer === player else { return }
             publish(rate: 1)
             tapCheck.ready()
+            if pair == .dash { tapCheck.observed("Dash double taps can hang up. Try triple left or right.") }
             note("In-call melody playing · Now Playing info published")
             do { try await Task.sleep(for: .seconds(8)) } catch { return }
             guard checkPlayer === player else { return }
@@ -212,6 +216,8 @@ final class ControlProbe {
         logSettings()
         pairedLog.setEnabled(arguments.contains("--paired-log"), log: log)
         refresh()
+        if arguments.contains("--check-session") { checkSession() }
+        WatchBridge.shared.start()
     }
 
     private func alias(_ port: AVAudioSessionPortDescription) -> String {
@@ -431,6 +437,7 @@ final class ControlProbe {
             self.tapCheck.confirmed(value)
             self.endMelody()
             self.smart.confirmedMute()
+            self.muteRevision = UUID()
             self.muted = value
             self.received(value ? "Mute" : "Unmute", from: .call)
         }
@@ -468,6 +475,7 @@ final class ControlProbe {
         cancelTapCheck("Tap test stopped with audio")
         feedback = message
         generation = UUID()
+        muteRevision = UUID()
         mediaDeadline = nil
         timeout?.cancel()
         timeout = nil
@@ -510,7 +518,7 @@ final class ControlProbe {
     }
 
     func startInputs(_ source: InputSource) {
-        guard !listening, let device = glasses.glassesID, glasses.glassesLinked == true else { return }
+        guard pair == .adventurer, !listening, let device = glasses.glassesID, glasses.glassesLinked == true else { return }
         clearResults()
         let id = metaID
         let name = String(describing: source)
@@ -583,6 +591,8 @@ final class ControlProbe {
                 if self.mode == .call {
                     if case .select = event, event.source == .captouch {
                         await self.routeCommand(.toggle, source: "Touchpad · Select")
+                    } else if case .button(.action, .actionButton, _) = event {
+                        await self.routeCommand(.toggle, source: "Meta · Action button")
                     } else if self.tapCheck.running {
                         self.tapCheck.observed(Self.describe(event) + " · no mute mapping")
                     }

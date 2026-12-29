@@ -181,4 +181,50 @@ import MWDATInputs
         XCTAssertFalse(probe.tapCheck.running)
         XCTAssertEqual(probe.results.total, 0)
     }
+
+    func testOnlyTheCurrentWatchButtonCanChangeMute() async throws {
+        let id = UUID()
+        let first = MuteStatus.live(muted: false, revision: id)
+        let command = try XCTUnwrap(first.nextRequest)
+        XCTAssertEqual(command, .setMuted(true, revision: id))
+        XCTAssertEqual(try JSONDecoder().decode(MuteRequest.self, from: JSONEncoder().encode(command)), command)
+        XCTAssertNotEqual(command, MuteStatus.live(muted: true, revision: UUID()).nextRequest)
+        XCTAssertNotEqual(command, MuteStatus.live(muted: false, revision: UUID()).nextRequest)
+        for status in [MuteStatus.unavailable, .waiting, .rejected, .noLabCall] {
+            XCTAssertNil(status.nextRequest)
+        }
+        let probe = ControlProbe()
+        let result = await probe.handle(command, source: "Watch")
+        XCTAssertEqual(result, .noLabCall)
+        XCTAssertFalse(probe.mutePending)
+        XCTAssertEqual(probe.mode, .idle)
+    }
+
+    func testLiveCheckDoesNotStartAudioOrClaimMute() {
+        let probe = ControlProbe()
+        probe.checkSession()
+        XCTAssertTrue(probe.sessionSummary.contains("CallKit"))
+        XCTAssertEqual(probe.mode, .idle)
+        XCTAssertEqual(probe.results.total, 0)
+        XCTAssertEqual(probe.remoteStatus, .noLabCall)
+        XCTAssertFalse(probe.playing)
+        XCTAssertFalse(probe.listening)
+    }
+
+    func testDashUsesLeftAndRightGesturesWithoutMetaRegistration() throws {
+        let probe = ControlProbe()
+        probe.pair = .dash
+        probe.startInputs(.captouch)
+        XCTAssertFalse(probe.listening)
+        probe.smart.enabled = true
+        for (trigger, name, command) in [(SmartTaps.Trigger.triple, "Triple left", PlayerCommand.previous),
+                                         (.double, "Triple right", .next)] {
+            probe.smart.trigger = trigger
+            XCTAssertEqual(trigger.label(for: .dash), name)
+            XCTAssertEqual(probe.smart.action(for: command, mode: .media, foreground: true), .localCall)
+            let steps = GuidePage.media.steps(for: .dash, smart: probe.smart)
+            XCTAssertTrue(try XCTUnwrap(steps.first { $0.title == name }).instructions.contains("local test call"))
+        }
+        XCTAssertTrue(GuidePage.call.steps(for: .dash, smart: probe.smart).last?.instructions.contains("end a call") == true)
+    }
 }

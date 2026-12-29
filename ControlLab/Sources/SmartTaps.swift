@@ -4,6 +4,14 @@ import Foundation
 struct SmartTaps {
     enum Trigger: String, CaseIterable {
         case off = "Off", double = "Double tap", triple = "Triple tap"
+        func label(for pair: TrialPair) -> String {
+            guard pair == .dash else { return rawValue }
+            switch self {
+            case .off: return "Off"
+            case .double: return "Triple right"
+            case .triple: return "Triple left"
+            }
+        }
         var command: PlayerCommand? {
             switch self {
             case .off: nil

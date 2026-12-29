@@ -38,8 +38,10 @@ import XCTest
         app.buttons["guideDone"].tap()
         XCTAssertTrue(app.buttons["media"].waitForExistence(timeout: 4))
         let smart = app.switches["smartTaps"].firstMatch
-        if !smart.isHittable { app.swipeUp() }
+        if !smart.exists || !smart.isHittable { app.swipeUp() }
         smart.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        app.swipeDown()
+        XCTAssertTrue(app.buttons["guide"].waitForExistence(timeout: 4))
         app.buttons["guide"].tap()
         XCTAssertTrue(app.staticTexts["guideIntro"].waitForExistence(timeout: 4))
         XCTAssertTrue(app.staticTexts["guideIntro"].label.contains("Smart taps is on"))
@@ -47,9 +49,12 @@ import XCTest
 
     func testPairedLaunch() {
         let app = XCUIApplication()
-        app.launchArguments = ["--paired-log", "--smart-taps"]
+        app.launchArguments = ["--paired-log", "--smart-taps", "--check-session"]
         app.launch()
         XCTAssertTrue(app.buttons["events"].waitForExistence(timeout: 10))
+        if !app.staticTexts["sessionSummary"].exists { app.swipeUp() }
+        XCTAssertTrue(app.staticTexts["sessionSummary"].label.contains("CallKit"))
+        if !app.buttons["events"].exists { app.swipeDown() }
         app.buttons["events"].tap()
         let logging = app.switches["pairedLog"].firstMatch
         XCTAssertTrue(logging.waitForExistence(timeout: 5))

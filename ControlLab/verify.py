@@ -32,4 +32,17 @@ expected = {"MWDATCore.framework", "MWDATInputs.framework"}
 require({p.name for p in app.rglob("*.framework")} == expected, "Unexpected embedded frameworks")
 require(not list(app.rglob("*.js")), "Unexpected JavaScript")
 require((app / "RemoteReady.wav").is_file(), "Missing media cue")
+watch = app / "Watch/LabWatch.app"
+watch_info = plistlib.loads((watch / "Info.plist").read_bytes())
+require(watch_info["WKApplication"] and
+        watch_info["WKCompanionAppBundleIdentifier"] == info["CFBundleIdentifier"] and
+        watch_info["CFBundleIdentifier"] == info["CFBundleIdentifier"] + ".watchkitapp" and
+        watch_info["CFBundleVersion"] == info["CFBundleVersion"], "Watch identity mismatch")
+watch_entitlements = plistlib.loads(subprocess.check_output(
+    ["codesign", "-d", "--entitlements", ":-", watch], stderr=subprocess.DEVNULL))
+require(watch_entitlements["application-identifier"] == signed["application-identifier"] + ".watchkitapp",
+        "Watch signing team or identifier mismatch")
+require(not any(key.endswith("UsageDescription") for key in watch_info), "Unexpected Watch permission")
+require(b"ToggleLabMute" in (app / "Metadata.appintents/extract.actionsdata").read_bytes(), "Missing mute shortcut")
+print("Verified Watch companion and mute shortcut.")
 print("Verified device profile, app identity, permissions, SDKs, English locale and cue.")
