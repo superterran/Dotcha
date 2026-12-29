@@ -69,4 +69,63 @@ import MWDATInputs
             XCTAssertEqual(player.duration, 4, accuracy: 0.01)
         }
     }
+
+    func testGuideCoversGesturesAndSeparatesMuteFromHangup() {
+        let media = Set(GuidePage.media.steps.map(\.title))
+        let call = Set(GuidePage.call.steps.map(\.title))
+        for name in ["Single tap", "Double tap", "Triple tap", "Long touch", "Swipe forward", "Swipe back"] {
+            XCTAssertTrue(media.contains(name) && call.contains(name))
+        }
+        XCTAssertEqual(GuidePage.call.steps.last?.title, "Double tap")
+        XCTAssertTrue(GuidePage.call.steps.first?.instructions.contains("CallKit · Mute") == true)
+        for page in GuidePage.allCases {
+            XCTAssertEqual(Set(page.steps.map(\.id)).count, page.steps.count)
+        }
+    }
+
+    func testCallShortcutIsOptInAndScopedToActiveMedia() {
+        var taps = SmartTaps()
+        XCTAssertEqual(taps.action(for: .previous, mode: .media, foreground: true), .playback(.previous))
+        XCTAssertEqual(taps.action(for: .toggle, mode: .call, foreground: true), .observe)
+        taps.enabled = true
+        XCTAssertEqual(taps.action(for: .previous, mode: .media, foreground: true), .localCall)
+        XCTAssertEqual(taps.action(for: .previous, mode: .media, foreground: false), .playback(.previous))
+        XCTAssertEqual(taps.action(for: .next, mode: .media, foreground: true), .playback(.next))
+        for mode in [ControlProbe.Mode.idle, .dialing, .preparing, .call] {
+            XCTAssertEqual(taps.action(for: .previous, mode: mode, foreground: true), .observe)
+        }
+        taps.trigger = .double
+        XCTAssertEqual(taps.action(for: .next, mode: .media, foreground: true), .localCall)
+        XCTAssertEqual(taps.action(for: .previous, mode: .media, foreground: true), .playback(.previous))
+        taps.trigger = .off
+        XCTAssertEqual(taps.action(for: .next, mode: .media, foreground: true), .playback(.next))
+    }
+
+    func testSingleTapChangesWithContextAndOverlapsAreSuppressed() {
+        var taps = SmartTaps()
+        taps.enabled = true
+        for command in [PlayerCommand.play, .pause, .toggle] {
+            XCTAssertEqual(taps.action(for: command, mode: .call, foreground: true), .mute)
+            XCTAssertEqual(taps.action(for: command, mode: .call, foreground: false), .observe)
+            XCTAssertEqual(taps.action(for: command, mode: .media, foreground: true), .playback(command))
+        }
+        XCTAssertEqual(taps.action(for: .stop, mode: .call, foreground: true), .observe)
+        let start = ContinuousClock.now
+        XCTAssertTrue(taps.acceptMute(now: start))
+        XCTAssertFalse(taps.acceptMute(now: start + .milliseconds(250)))
+        XCTAssertTrue(taps.acceptMute(now: start + .seconds(2)))
+    }
+
+    func testGuideTracksSelectedCallGesture() throws {
+        var taps = SmartTaps()
+        taps.enabled = true
+        for trigger in [SmartTaps.Trigger.double, .triple] {
+            taps.trigger = trigger
+            let step = try XCTUnwrap(GuidePage.media.steps.first { $0.title == trigger.rawValue })
+            XCTAssertTrue(GuidePage.media.instructions(step, taps).contains("starts a local test call"))
+            taps.enabled = false
+            XCTAssertTrue(GuidePage.media.instructions(step, taps).contains("pitch"))
+            taps.enabled = true
+        }
+    }
 }

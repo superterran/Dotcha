@@ -7,6 +7,7 @@ import XCTest
         XCTAssertTrue(app.buttons["media"].waitForExistence(timeout: 10))
         if !app.buttons["mark"].isHittable { app.swipeUp() }
         app.buttons["mark"].tap()
+        if !app.staticTexts["counts"].exists || !app.staticTexts["counts"].isHittable { app.swipeDown() }
         XCTAssertEqual(app.staticTexts["counts"].label, "Media 0  ·  Meta 0  ·  CallKit 0")
         app.buttons["events"].tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Trying · Single tap")).firstMatch.waitForExistence(timeout: 5))
@@ -21,5 +22,26 @@ import XCTest
         XCTAssertEqual(app.staticTexts["counts"].label, "Media 0  ·  Meta 0  ·  CallKit 0")
         app.buttons["stopAudio"].tap()
         XCTAssertTrue(app.buttons["media"].waitForExistence(timeout: 5))
+    }
+
+    func testGestureGuide() {
+        let app = XCUIApplication()
+        app.launch()
+        XCTAssertTrue(app.buttons["guide"].waitForExistence(timeout: 10))
+        app.buttons["guide"].tap()
+        XCTAssertTrue(app.staticTexts["guideIntro"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["guideIntro"].label.contains("No glasses gesture"))
+        for (tab, word) in [("Media", "melody"), ("Buttons", "firmware"), ("Switch", "audio")] {
+            app.buttons[tab].tap()
+            XCTAssertTrue(app.staticTexts["guideIntro"].label.contains(word))
+        }
+        app.buttons["guideDone"].tap()
+        XCTAssertTrue(app.buttons["media"].waitForExistence(timeout: 4))
+        let smart = app.switches["smartTaps"].firstMatch
+        if !smart.isHittable { app.swipeUp() }
+        smart.coordinate(withNormalizedOffset: CGVector(dx: 0.91, dy: 0.5)).tap()
+        app.buttons["guide"].tap()
+        XCTAssertTrue(app.staticTexts["guideIntro"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.staticTexts["guideIntro"].label.contains("Smart taps is on"))
     }
 }

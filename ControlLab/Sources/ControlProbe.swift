@@ -1,5 +1,6 @@
 import AVFoundation
 import MediaPlayer
+import UIKit
 import MWDATCore
 import MWDATInputs
 import Observation
@@ -62,8 +63,12 @@ final class ControlProbe {
         didSet { if oldValue != pair { clearResults(); note("Trial changed"); refresh(force: true) } }
     }
     var log = ProbeLog()
+    var smart = SmartTaps()
+    private var playbackCleanup: Task<Void, Never>?
     private(set) var mode = Mode.idle
     private(set) var muted = false
+    private(set) var mutePending = false
+    private var muteTimeout: Task<Void, Never>?
     private(set) var route = "Checking audio…"
     private(set) var inputs = [AVAudioSessionPortDescription]()
     private(set) var selection = ""
@@ -201,14 +206,30 @@ final class ControlProbe {
                     }
                     guard self.mode == .media || self.mode == .call else { return }
                     self.received(action.rawValue, from: .player)
-                    if self.mode == .media {
-                        if action == .stop { self.stopAudio("Received Stop"); return }
-                        await self.control(action)
-                    }
+                    await self.routeCommand(action, source: "Media · " + action.rawValue)
                 }
                 return .success
             }
             targets.append((command, token, old))
+        }
+    }
+
+    private func routeCommand(_ command: PlayerCommand, source: String) async {
+        let foreground = UIApplication.shared.applicationState == .active
+        switch smart.action(for: command, mode: mode, foreground: foreground) {
+        case .observe: break
+        case .playback(let action):
+            if action == .stop { stopAudio("Received Stop"); return }
+            await control(action)
+        case .mute:
+            guard !mutePending, smart.acceptMute() else {
+                note("Smart taps · ignored overlapping command")
+                return
+            }
+            requestMute(source: source)
+        case .localCall:
+            stopAudio("Smart taps · \(source) → local call")
+            await call(fromMedia: true)
         }
     }
 
@@ -236,11 +257,11 @@ final class ControlProbe {
     }
 
     private var playbackActive = false
-    private func releasePlayback() {
+    private func releasePlayback() async {
         guard playbackActive else { return }
         playbackActive = false
         if #available(iOS 27, *) {
-            audio.deactivate(options: [.notifyOthersOnDeactivation]) { _, _ in }
+            _ = try? await audio.deactivate(options: [.notifyOthersOnDeactivation])
         } else {
             try? audio.setActive(false, options: .notifyOthersOnDeactivation)
         }
@@ -251,6 +272,8 @@ final class ControlProbe {
         feedback = ""
         mode = .preparing
         let id = generation
+        await playbackCleanup?.value
+        guard generation == id else { return }
         do {
             try audio.setCategory(.playback, mode: .default)
             if #available(iOS 27, *) {
@@ -260,7 +283,7 @@ final class ControlProbe {
             }
             playbackActive = true
             guard id == generation else {
-                if mode == .idle { releasePlayback() }
+                if mode == .idle { await releasePlayback() }
                 return
             }
             refresh(force: true)
@@ -299,12 +322,14 @@ final class ControlProbe {
         ]
     }
 
-    func call() async {
+    func call(fromMedia: Bool = false) async {
         guard mode == .idle else { return }
-        clearResults()
+        if !fromMedia { clearResults() }
         mode = .dialing
         feedback = ""
         let id = generation
+        await playbackCleanup?.value
+        guard generation == id else { return }
         let allowed = await AVAudioApplication.requestRecordPermission()
         guard generation == id else { return }
         guard allowed else { stopAudio("Allow microphone access in Settings for the local call test"); return }
@@ -318,6 +343,9 @@ final class ControlProbe {
         }
         local.onMute = { [weak self] value in
             guard let self, self.generation == id else { return }
+            self.muteTimeout?.cancel()
+            self.mutePending = false
+            self.smart.confirmedMute()
             self.muted = value
             self.received(value ? "Mute" : "Unmute", from: .call)
         }
@@ -335,10 +363,17 @@ final class ControlProbe {
         } catch { if id == generation { stopAudio("CallKit could not start") } }
     }
 
-    func requestMute() {
-        guard mode == .call else { return }
-        note(muted ? "Screen · unmute requested" : "Screen · mute requested")
-        phone?.requestMute(!muted)
+    func requestMute(source: String = "Screen") {
+        guard mode == .call, !mutePending, let phone else { return }
+        mutePending = true
+        note(source + (muted ? " · unmute requested" : " · mute requested"))
+        let id = generation
+        muteTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+            guard let self, self.generation == id, self.mutePending else { return }
+            self.stopAudio("CallKit did not confirm mute. Local test stopped.")
+        }
+        phone.requestMute(!muted)
     }
 
     func stopAudio(_ message: String = "") {
@@ -359,15 +394,20 @@ final class ControlProbe {
         let oldTrack = reference
         reference = TrialPlayer()
         let stopped = generation
-        Task {
+        let priorCleanup = playbackCleanup
+        playbackCleanup = Task {
+            await priorCleanup?.value
             await oldTrack.close()
-            if generation == stopped && mode == .idle { releasePlayback() }
+            if generation == stopped { await releasePlayback() }
         }
         let previous = cue
         cue = CuePlayer()
         Task { await previous.stop() }
         phone?.finish(failed: mode == .dialing)
         phone = nil
+        muteTimeout?.cancel()
+        muteTimeout = nil
+        mutePending = false
         muted = false
         mode = .idle
         selection = ""
@@ -452,6 +492,9 @@ final class ControlProbe {
             for await event in input.events {
                 guard let self, self.metaID == id, self.glasses.glassesID == session.deviceId else { return }
                 self.received(Self.describe(event), from: .meta)
+                if case .select = event, event.source == .captouch, self.mode == .call {
+                    await self.routeCommand(.toggle, source: "Touchpad · Select")
+                }
             }
             if self?.metaID == id { self?.stopInputs("Input stream ended") }
         })

@@ -29,9 +29,23 @@ struct ControlLab: View {
     @Bindable var probe: ControlProbe
     @State private var showLog = false
     @State private var clear = false
+    @State private var guide: GuidePage?
     @State private var marker = "Single tap"
-    private let actions = ["Single tap", "Double tap", "Triple tap", "Long touch", "Swipe", "Button",
-                           "Fold", "Put on", "Change pair", "Lock screen", "No response"]
+    private var suggestedPage: GuidePage {
+        if probe.mode == .call || probe.mode == .dialing { return .call }
+        if probe.mode == .media || probe.mode == .preparing { return .media }
+        if probe.listening { return .buttons }
+        if probe.pair == .switching { return .switchPair }
+        return .call
+    }
+
+    private var steps: [GuideStep] {
+        var seen = Set<String>()
+        return ([suggestedPage] + GuidePage.allCases)
+            .filter { $0 != .buttons || probe.pair != .audio }
+            .flatMap(\.steps)
+            .filter { $0.title != "Mute on the phone" && seen.insert($0.id).inserted }
+    }
 
     var body: some View {
         NavigationStack {
@@ -75,7 +89,7 @@ struct ControlLab: View {
                             }.accessibilityIdentifier("toggle")
                         }
                         if probe.mode == .call {
-                            Button(probe.muted ? "Unmute in CallKit" : "Mute in CallKit") { probe.requestMute() }
+                            MuteControls(probe: probe)
                             Button("Play output cue") { Task { await probe.checkOutput() } }
                             ForEach(probe.inputs, id: \.uid) { port in
                                 Button("Try \(port.portName)") { probe.select(port) }
@@ -92,17 +106,48 @@ struct ControlLab: View {
                     Text("Audio · \(probe.mode.rawValue)")
                 } footer: {
                     if probe.mode == .media {
-                        Text("Double-tap the right temple during the melody. Next changes its pitch. If nothing arrives, try Next in Control Center on Dotcha’s player. Avoid holding the touchpad.")
+                        if let command = probe.smart.callCommand {
+                            Text("\(probe.smart.trigger.rawValue) during playback to test a local call via \(command.rawValue). Keep the lab visible. Single tap plays or pauses.")
+                        } else {
+                            Text("Double-tap the right temple. Next changes the pitch. If nothing arrives, try Next in Control Center on Dotcha’s player.")
+                        }
                     } else if probe.mode == .call {
-                        Text("CallKit reports system controls only. The test does not record or transmit speech.")
+                        if probe.smart.enabled {
+                            Text("Tap once, then wait for Muted. Tap again to unmute. If no command arrives, use the button above. Double-tap can end the call.")
+                        } else {
+                            Text("No mute gesture is assigned. Tap Mute in CallKit and wait for Muted. Unmute, then try one tap and three taps. Double-tap last because it can end the call.")
+                        }
                     } else {
-                        Text("End voice calls first. Media plays a quiet 30-second melody. Double-tap the right temple while it plays. A local call tests system controls for two minutes.")
+                        Text("Media plays a 30-second melody. Start local call to test mute for two minutes without sending speech. Open Guide for the gestures and expected results.")
+                    }
+                }
+
+                Section {
+                    Toggle("Smart taps", isOn: $probe.smart.enabled)
+                        .accessibilityIdentifier("smartTaps")
+                    if probe.smart.enabled {
+                        Picker("Start local call", selection: $probe.smart.trigger) {
+                            ForEach(SmartTaps.Trigger.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                        }.accessibilityIdentifier("callTrigger")
+                    }
+                } footer: {
+                    if probe.smart.enabled {
+                        Text("Keep the lab visible. One tap plays or pauses the melody, or requests mute during a local call. Phone controls can trigger the same actions. No Siri or live Dot call.")
+                        if let command = probe.smart.callCommand {
+                            Text("During the melody, \(probe.smart.trigger.rawValue.lowercased()) sends \(command.rawValue) if supported. This starts a local call.")
+                        }
+                    } else {
+                        Text("Turn on to test single-tap mute and a local call shortcut. Leave single tap enabled in Meta AI.")
                     }
                 }
 
                 Section {
                     Picker("Gesture", selection: $marker) {
-                        ForEach(actions, id: \.self) { Text($0).tag($0) }
+                        ForEach(steps) { Text($0.title).tag($0.title) }
+                    }
+                    if let step = steps.first(where: { $0.title == marker }) {
+                        Text(suggestedPage.instructions(step, probe.smart)).font(.subheadline).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                     Button { probe.note("Trying · \(marker)") } label: {
                         Label("Mark attempt", systemImage: "flag")
@@ -149,16 +194,21 @@ struct ControlLab: View {
                 Button("Refresh routes") { probe.refresh(force: true) }
                 Button("Stop all tests", role: .destructive) { probe.stopInputs(); probe.stopAudio() }
             }
-            .navigationTitle("Control lab · 2")
+            .navigationTitle("Control lab · 3")
             .navigationBarTitleDisplayMode(.inline)
             .onChange(of: probe.pair) { _, pair in
+                marker = "Single tap"
                 if pair == .audio && probe.listening { probe.stopInputs("Switched to Bluetooth only") }
             }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Guide") { guide = suggestedPage }.accessibilityIdentifier("guide")
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Events") { showLog = true }.accessibilityIdentifier("events")
                 }
             }
+            .sheet(item: $guide) { page in GestureGuide(probe: probe, page: page) }
             .sheet(isPresented: $showLog) {
                 NavigationStack {
                     List {

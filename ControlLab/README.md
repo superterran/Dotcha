@@ -13,6 +13,15 @@ A standalone English-language iPhone diagnostic for comparing glasses controls d
 
 Ray-Ban Meta Audio uses ordinary Bluetooth tests. Skip developer registration for that pair. Meta device status describes the device chosen by the SDK, which can differ from the audio output. A missing event can mean the OS, another app, firmware, a suspended app or an unsupported source consumed the gesture. A volume change or media command can also originate on the phone. The timers can finish late if iOS suspends the app.
 
+## Gesture guide and Smart taps
+
+Open **Guide** for Call, Media, Buttons and Switch instructions. The guide updates when you change Smart taps. It shows the latest received command and lets you mark an attempt without incrementing the count. Use **Events** to see the sequence.
+
+1. First run with **Smart taps** off. Check the ordinary gestures in **Media**. Leave single tap enabled. Choosing None in Meta AI does not grant the lab access to a gesture. [Ray-Ban’s controls](https://www.ray-ban.com/global/c/frequently-asked-questions-ray-ban-meta-smart-glasses) distinguish tap-and-hold from single tap.
+2. Turn on **Smart taps** and keep Dotcha Lab in the foreground. During **Test media controls**, one tap still plays or pauses. By default, **Triple tap** uses Previous to start a two-minute local call. You can instead select **Double tap** for Next, or **Off** for manual call start. The other track command changes the pitch. This is a local rehearsal only. It cannot invoke Siri or call Dot.
+3. Once **Local call** appears, try a single tap. If iOS delivers Play, Pause or Play/pause, or an active Adventurer touchpad test delivers Select, the lab requests a mute change. Wait for **Muted** and **CallKit · Mute**. Wait two seconds and repeat for **Unmuted**. Compare with **Mute in CallKit** on screen. If the system never confirms the request, the test stops. Double-tapping during a call can hang up.
+4. A test can receive playback commands from the phone as well as from glasses. [Apple routes these commands to the Now Playing app](https://developer.apple.com/documentation/mediaplayer/handling-external-player-events-notifications). CallKit does not guarantee delivery of media commands during calls. Check the event history to distinguish a missing command from an unconfirmed mute request. No test mode listens for these actions when idle.
+
 ## Interpreting a zero count
 
 The counters reset on a new trial, pair change or manual reset. Only callbacks count. Notes, volume changes, route changes and the app’s playback buttons do not count. CallKit may acknowledge the on-screen mute button. These are system events, not proof of which device sent them.
