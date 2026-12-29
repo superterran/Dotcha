@@ -1,17 +1,29 @@
 # Dotcha Lab
 
-A standalone English-language iPhone diagnostic for comparing glasses controls in media standby and during a local CallKit session. The normal Dotcha project and its translations remain unchanged. The lab reuses its icon and ready sound. It has no ChatGPT sign-in or Dot connection. See the [security review](REVIEW.md) for scope and limits.
+A standalone English-language iPhone diagnostic for comparing glasses controls during active playback and during a local CallKit session. The normal Dotcha project and its translations remain unchanged. The lab reuses its icon and ready sound. It has no ChatGPT sign-in or Dot connection. See the [security review](REVIEW.md) for scope and limits.
 
 ## First run
 
 1. Keep the glasses paired with Meta AI and choose them as the iPhone audio output. Pause music. Open **Dotcha Lab** and pick the trial label. A label annotates the report and never changes a connection.
-2. Tap **Test media controls**. Listen for the cue. Select a gesture and tap **Mark attempt** immediately before trying it. Try single, double and triple taps, long touch and volume swipes a few seconds apart. Check **Events**. Mark the lock screen, lock the phone, repeat the sequence, then unlock. Stop the test.
+2. End other calls, start **Test media controls** and confirm you hear the melody through the glasses. Double-tap the right temple while it plays. Look for **Media · Next** and a change in pitch. Try a single tap to pause and again to resume. Avoid a long hold, which can invoke Meta AI. The test ends after 30 seconds. Use **Mark attempt** only for annotations.
 3. Tap **Start local call** and allow call audio if prompted. No one is dialed and no microphone samples are recorded or transmitted. Try **Play output cue** and the on-screen mute button as controls. Repeat the gestures, saving double tap for last in case it ends the call. CallKit mute indicates a system action. This does not measure a remote listener's audio.
 4. Repeat for the other pair. For a handoff, select **Switch pairs**, start a local call and mark the change before folding one pair and putting on the other. Wait a few seconds, then tap **Refresh routes**. If both appear as call inputs, try each, check the result, then play the cue. Return to **Use system routing**. iOS controls which paired devices are available.
 5. For the Adventurer only, choose **Connect through Meta AI** with developer mode enabled in Meta AI. After registration, try one source at a time. Start with the capture button, then try touchpad and action button if present. **Release inputs** between trials. Unsupported sources may report an error. The lab never requests a photo. The glasses may still take a picture or video themselves, so aim at a neutral surface.
 6. Tap **Stop all tests**. Use **Events → Share report** to save an English text report before quitting. Share only with people you choose. Device names appear on screen, so review screenshots separately.
 
-Ray-Ban Meta Audio uses ordinary Bluetooth tests. Skip developer registration for that pair. Meta device status describes the device chosen by the SDK, which can differ from the audio output. A missing event can mean the OS, another app, firmware, a suspended app or an unsupported source consumed the gesture. A volume change or media command can also originate on the phone. The two-minute timers can finish late if iOS suspends the app.
+Ray-Ban Meta Audio uses ordinary Bluetooth tests. Skip developer registration for that pair. Meta device status describes the device chosen by the SDK, which can differ from the audio output. A missing event can mean the OS, another app, firmware, a suspended app or an unsupported source consumed the gesture. A volume change or media command can also originate on the phone. The timers can finish late if iOS suspends the app.
+
+## Interpreting a zero count
+
+The counters reset on a new trial, pair change or manual reset. Only callbacks count. Notes, volume changes, route changes and the app’s playback buttons do not count. CallKit may acknowledge the on-screen mute button. These are system events, not proof of which device sent them.
+
+| Observation | Next check |
+| --- | --- |
+| No melody, or it comes from the phone | End other calls, select the glasses as output and restart the test. |
+| Melody plays but taps do nothing | Open Control Center during playback. Confirm the player says **Dotcha · Control test** and press Next there. |
+| Control Center works but the same gesture does not | iOS is sending commands to the lab. Compare the gesture with ordinary music and check the glasses' configuration in Meta AI. |
+| Neither control works | Check the player title, output and interruption events before drawing conclusions about the glasses. |
+| Meta requests setup | The gesture may invoke the built-in assistant. Check normal pairing in Meta AI. Bluetooth testing does not replace the assistant. |
 
 ## Build on macOS
 

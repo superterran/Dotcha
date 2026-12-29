@@ -42,12 +42,20 @@ struct ControlLab: View {
                     }
                     Label(probe.route, systemImage: "headphones")
                         .font(.subheadline).fixedSize(horizontal: false, vertical: true)
-                    if let latest = probe.log.entries.last {
-                        Text(latest.text).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                            .accessibilityIdentifier("lastEvent")
+                    if !probe.bluetooth {
+                        Text("No Bluetooth output. Choose your glasses in Control Center.").foregroundStyle(.orange)
+                    }
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label(probe.results.total == 0 ? "No commands received" : probe.results.last,
+                              systemImage: probe.results.total == 0 ? "waveform" : "checkmark.circle.fill")
+                            .font(.headline).foregroundStyle(probe.results.total == 0 ? Color.secondary : .green)
+                            .accessibilityIdentifier("lastCommand")
+                        Text("Media \(probe.results.media)  ·  Meta \(probe.results.inputs)  ·  CallKit \(probe.results.calls)")
+                            .font(.subheadline.monospacedDigit())
+                            .accessibilityIdentifier("counts")
                     }
                 } footer: {
-                    Text("Choose a label for your notes. It won’t switch Bluetooth. Check the actual input and output above.")
+                    Text("The label is for notes. Commands can come from the phone too. Volume changes appear in Events.")
                 }
 
                 Section {
@@ -58,6 +66,14 @@ struct ControlLab: View {
                             Label("Start local call", systemImage: "phone")
                         }
                     } else {
+                        if probe.mode == .media {
+                            Text("\(probe.playing ? "Playing" : "Paused") · \(probe.remaining)s left")
+                                .font(.headline.monospacedDigit())
+                                .accessibilityIdentifier("timer")
+                            Button(probe.playing ? "Pause melody" : "Resume melody") {
+                                Task { await probe.control(.toggle) }
+                            }.accessibilityIdentifier("toggle")
+                        }
                         if probe.mode == .call {
                             Button(probe.muted ? "Unmute in CallKit" : "Mute in CallKit") { probe.requestMute() }
                             Button("Play output cue") { Task { await probe.checkOutput() } }
@@ -75,7 +91,13 @@ struct ControlLab: View {
                 } header: {
                     Text("Audio · \(probe.mode.rawValue)")
                 } footer: {
-                    Text("Pause other players first. Media plays a short cue. The two-minute CallKit test uses the call audio route without recording or sending speech. Try taps and swipes, then check Events.")
+                    if probe.mode == .media {
+                        Text("Double-tap the right temple during the melody. Next changes its pitch. If nothing arrives, try Next in Control Center on Dotcha’s player. Avoid holding the touchpad.")
+                    } else if probe.mode == .call {
+                        Text("CallKit reports system controls only. The test does not record or transmit speech.")
+                    } else {
+                        Text("End voice calls first. Media plays a quiet 30-second melody. Double-tap the right temple while it plays. A local call tests system controls for two minutes.")
+                    }
                 }
 
                 Section {
@@ -86,41 +108,52 @@ struct ControlLab: View {
                         Label("Mark attempt", systemImage: "flag")
                     }.accessibilityIdentifier("mark")
                 } footer: {
-                    Text("Mark each gesture just before trying it. A missing event can also mean iOS or the glasses handled it.")
+                    Text("Optional note only. Marking an attempt never counts as a received command.")
                 }
 
                 Section {
-                    #if targetEnvironment(simulator)
-                    Text("Meta inputs require a physical iPhone.")
-                    #else
-                    if !probe.glasses.registered {
-                        Button("Connect through Meta AI") { Task { await probe.glasses.register() } }
-                            .disabled(probe.glasses.registering)
+                    if probe.pair == .audio {
+                        Text("Ray-Ban Meta Audio uses Bluetooth only. Skip Meta registration. Assistant controls may still open Meta AI.")
                     } else {
-                        Text(probe.glasses.deviceName ?? "No active glasses")
-                        Text(probe.hardware).foregroundStyle(.secondary)
-                        Text(probe.metaStatus).font(.subheadline)
-                        if probe.listening {
-                            Button("Release inputs", role: .destructive) { probe.stopInputs() }
+                        #if targetEnvironment(simulator)
+                        Text("Meta inputs require a physical iPhone.")
+                        #else
+                        if !probe.glasses.registered {
+                            Button("Connect through Meta AI") { Task { await probe.glasses.register() } }
+                                .disabled(probe.glasses.registering)
                         } else {
-                            Group {
-                                Button("Test capture button") { probe.startInputs(.captureButton) }
-                                Button("Test touchpad") { probe.startInputs(.captouch) }
-                                Button("Test action button") { probe.startInputs(.actionButton) }
-                            }.disabled(probe.glasses.glassesLinked != true)
+                            Text(probe.glasses.deviceName ?? "No active glasses")
+                            Text(probe.hardware).foregroundStyle(.secondary)
+                            Text(probe.metaStatus).font(.subheadline)
+                            if probe.listening {
+                                Button("Release inputs", role: .destructive) { probe.stopInputs() }
+                            } else {
+                                Group {
+                                    Button("Test capture button") { probe.startInputs(.captureButton) }
+                                    Button("Test touchpad") { probe.startInputs(.captouch) }
+                                    Button("Test action button") { probe.startInputs(.actionButton) }
+                                }.disabled(probe.glasses.glassesLinked != true)
+                            }
                         }
+                        if let issue = probe.glasses.issue { Text(issue).font(.footnote) }
+                        #endif
                     }
-                    if let issue = probe.glasses.issue { Text(issue).font(.footnote) }
-                    #endif
                 } header: {
-                    Text("Meta inputs · Adventurer")
+                    Text(probe.pair == .audio ? "Ray-Ban Meta Audio" : "Meta inputs · Adventurer")
                 } footer: {
-                    Text("Optional. One input at a time, for up to two minutes. Native controls may change during a test. This app takes no photos. The frames may still capture normally if a press isn’t intercepted.")
+                    if probe.pair != .audio {
+                        Text("Optional. One input at a time for two minutes. The frames can still take photos or video if a press isn’t intercepted.")
+                    }
                 }
+                Button("Reset counters") { probe.clearResults() }
                 Button("Refresh routes") { probe.refresh(force: true) }
                 Button("Stop all tests", role: .destructive) { probe.stopInputs(); probe.stopAudio() }
             }
-            .navigationTitle("Control lab")
+            .navigationTitle("Control lab · 2")
+            .navigationBarTitleDisplayMode(.inline)
+            .onChange(of: probe.pair) { _, pair in
+                if pair == .audio && probe.listening { probe.stopInputs("Switched to Bluetooth only") }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Events") { showLog = true }.accessibilityIdentifier("events")

@@ -59,7 +59,7 @@ private actor CuePlayer {
 final class ControlProbe {
     enum Mode: String { case idle = "Idle", preparing = "Preparing", media = "Media", dialing = "Starting", call = "Local call" }
     var pair: TrialPair = .adventurer {
-        didSet { if oldValue != pair { note("Trial changed"); refresh(force: true) } }
+        didSet { if oldValue != pair { clearResults(); note("Trial changed"); refresh(force: true) } }
     }
     var log = ProbeLog()
     private(set) var mode = Mode.idle
@@ -75,6 +75,22 @@ final class ControlProbe {
     private var aliases = PortAliases()
     private var targets = [(MPRemoteCommand, Any, Bool)]()
     private var cue = CuePlayer()
+    private var reference = TrialPlayer()
+    private var interruptionObserver: NSObjectProtocol?
+    private(set) var results = TrialResults()
+    private(set) var playing = false
+    private(set) var bluetooth = false
+    private(set) var remaining = 0
+
+    func clearResults() {
+        results = TrialResults()
+        note("Counters reset")
+    }
+
+    private func received(_ detail: String, from source: TrialResults.Source) {
+        results.receive(detail, from: source)
+        note("Received · " + results.last)
+    }
     private var phone: ProbeCall?
     private var generation = UUID()
     private var timeout: Task<Void, Never>?
@@ -100,6 +116,15 @@ final class ControlProbe {
                 self?.refresh()
             }
         }
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification, object: audio, queue: .main
+        ) { [weak self] notification in
+            guard let value = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                  value == AVAudioSession.InterruptionType.began.rawValue else { return }
+            Task { @MainActor in
+                if self?.mode == .media { self?.stopAudio("Interrupted. Finish any call, then retry.") }
+            }
+        }
         volumeObserver = audio.observe(\.outputVolume, options: [.old, .new]) { [weak self] _, change in
             guard let old = change.oldValue, let new = change.newValue, old != new else { return }
             Task { @MainActor in self?.note(new > old ? "System volume up" : "System volume down") }
@@ -117,6 +142,12 @@ final class ControlProbe {
         let available = (audio.availableInputs ?? []).filter { $0.portType == .bluetoothHFP }
         inputs = available
         route = "In: \(current.inputs.first?.portName ?? "—")\nOut: \(current.outputs.first?.portName ?? "—")"
+        let hadBluetooth = bluetooth
+        bluetooth = current.outputs.contains { [.bluetoothA2DP, .bluetoothHFP, .bluetoothLE].contains($0.portType) }
+        if hadBluetooth && !bluetooth && mode == .media {
+            stopAudio("Bluetooth output lost. Select your glasses and retry.")
+            return
+        }
         let source = current.inputs.map(alias).joined(separator: ", ")
         let sink = current.outputs.map(alias).joined(separator: ", ")
         let options = available.map(alias).joined(separator: ", ")
@@ -154,11 +185,11 @@ final class ControlProbe {
 
     private func listenForCommands() {
         let center = MPRemoteCommandCenter.shared()
-        let events = [(center.playCommand, "Play"), (center.pauseCommand, "Pause"),
-                      (center.togglePlayPauseCommand, "Play/pause"), (center.stopCommand, "Stop"),
-                      (center.nextTrackCommand, "Next"), (center.previousTrackCommand, "Previous")]
+        let events: [(MPRemoteCommand, PlayerCommand)] = [(center.playCommand, .play), (center.pauseCommand, .pause),
+                      (center.togglePlayPauseCommand, .toggle), (center.stopCommand, .stop),
+                      (center.nextTrackCommand, .next), (center.previousTrackCommand, .previous)]
         let id = generation
-        for (command, label) in events {
+        for (command, action) in events {
             let old = command.isEnabled
             command.isEnabled = true
             let token = command.addTarget { @Sendable [weak self] _ in
@@ -168,12 +199,26 @@ final class ControlProbe {
                         self.stopAudio("Media test expired")
                         return
                     }
-                    self.note("Media · \(label)")
+                    guard self.mode == .media || self.mode == .call else { return }
+                    self.received(action.rawValue, from: .player)
+                    if self.mode == .media {
+                        if action == .stop { self.stopAudio("Received Stop"); return }
+                        await self.control(action)
+                    }
                 }
                 return .success
             }
             targets.append((command, token, old))
         }
+    }
+
+    func control(_ command: PlayerCommand) async {
+        guard mode == .media else { return }
+        let id = generation
+        let active = await reference.perform(command)
+        guard generation == id else { return }
+        playing = active
+        publish(rate: active ? 1 : 0)
     }
 
     func checkOutput() async {
@@ -218,26 +263,33 @@ final class ControlProbe {
                 if mode == .idle { releasePlayback() }
                 return
             }
-            mediaDeadline = .now + .seconds(121)
-            mode = .media
-            try await cue.play()
+            refresh(force: true)
+            try await reference.start()
             guard id == generation else { return }
+            let deadline = ContinuousClock.now + .seconds(30)
+            mediaDeadline = deadline
+            remaining = 30
+            mode = .media
+            playing = true
+            clearResults()
             listenForCommands()
             publish(rate: 1)
-            note("Ready cue")
-            refresh()
+            note("30-second audio test started")
             timeout = Task {
-                do { try await Task.sleep(for: .milliseconds(850)) } catch { return }
-                guard id == generation else { return }
-                await cue.stop()
-                guard id == generation else { return }
-                publish(rate: 0)
-                releasePlayback()
-                note("Standby · try gestures")
-                do { try await Task.sleep(for: .seconds(120)) } catch { return }
-                if generation == id { stopAudio() }
+                while id == generation {
+                    let seconds = deadline - ContinuousClock.now
+                    if seconds <= .zero {
+                        stopAudio(results.media == 0 ? "No media commands received. Check the output and try Control Center." :
+                                  "Media test finished")
+                        return
+                    }
+                    remaining = Int(ceil(seconds / .seconds(1)))
+                    do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+                }
             }
-        } catch { if generation == id { stopAudio("Could not start media test") } }
+        } catch {
+            if generation == id { stopAudio("Audio unavailable. End other calls or playback, then retry.") }
+        }
     }
 
     private func publish(rate: Double) {
@@ -249,6 +301,7 @@ final class ControlProbe {
 
     func call() async {
         guard mode == .idle else { return }
+        clearResults()
         mode = .dialing
         feedback = ""
         let id = generation
@@ -260,12 +313,13 @@ final class ControlProbe {
         listenForCommands()
         local.onEnd = { [weak self] reason in
             guard let self, self.generation == id else { return }
+            if reason == nil { self.received("End call", from: .call) }
             self.stopAudio(reason == nil ? "CallKit ended the call" : "CallKit interrupted the test")
         }
         local.onMute = { [weak self] value in
             guard let self, self.generation == id else { return }
             self.muted = value
-            self.note(value ? "CallKit · mute" : "CallKit · unmute")
+            self.received(value ? "Mute" : "Unmute", from: .call)
         }
         do {
             try await local.activate()
@@ -299,9 +353,15 @@ final class ControlProbe {
             command.isEnabled = old
         }
         targets.removeAll()
-        if mode == .media {
-            MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
-            releasePlayback()
+        playing = false
+        remaining = 0
+        if mode == .media { MPNowPlayingInfoCenter.default().nowPlayingInfo = nil }
+        let oldTrack = reference
+        reference = TrialPlayer()
+        let stopped = generation
+        Task {
+            await oldTrack.close()
+            if generation == stopped && mode == .idle { releasePlayback() }
         }
         let previous = cue
         cue = CuePlayer()
@@ -323,6 +383,7 @@ final class ControlProbe {
 
     func startInputs(_ source: InputSource) {
         guard !listening, let device = glasses.glassesID, glasses.glassesLinked == true else { return }
+        clearResults()
         let id = metaID
         let name = String(describing: source)
         listening = true
@@ -390,7 +451,7 @@ final class ControlProbe {
         metaTasks.append(Task { [weak self] in
             for await event in input.events {
                 guard let self, self.metaID == id, self.glasses.glassesID == session.deviceId else { return }
-                self.note(Self.describe(event))
+                self.received(Self.describe(event), from: .meta)
             }
             if self?.metaID == id { self?.stopInputs("Input stream ended") }
         })
@@ -407,7 +468,7 @@ final class ControlProbe {
         case .drag(let action, _, _, _, _, _, _): detail = "Drag \(action)"
         @unknown default: detail = "Other input"
         }
-        return "Meta · \(event.source) · \(detail)"
+        return "\(event.source) · \(detail)"
     }
 
     func stopInputs(_ reason: String = "Off") {
